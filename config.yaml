@@ -1,0 +1,57 @@
+# Configuration for the facts-only HDFC Mutual Fund RAG assistant.
+# All changeable pipeline settings live here. Secrets and the LLM model ID live in .env.
+
+sources:
+  # Approved public pages only. The loader must never follow links found inside them.
+  urls:
+    - https://groww.in/mutual-funds/amc/hdfc-mutual-funds
+    - https://groww.in/mutual-funds/hdfc-large-cap-fund-direct-growth
+    - https://groww.in/mutual-funds/hdfc-equity-fund-direct-growth
+    - https://groww.in/mutual-funds/hdfc-elss-tax-saver-fund-direct-plan-growth
+    - https://groww.in/mutual-funds/hdfc-mid-cap-fund-direct-growth
+
+paths:
+  raw_pages: data/raw_pages
+  documents: data/documents
+  chunks: data/chunks/chunks.jsonl
+  embeddings: data/embeddings/embeddings.jsonl
+  chroma_db: data/chroma_db
+  build_manifest: data/build_manifest.json
+  retrieval_traces: data/retrieval_traces
+  answer_traces: data/answer_traces
+
+fetching:
+  timeout_seconds: 20
+  retries: 2
+  user_agent: "HDFC-FAQ-RAG-Demo/1.0 (+facts-only prototype)"
+
+chunking:
+  strategy: heading_aware
+  max_chars: 1200
+  overlap_chars: 150
+
+embedding:
+  model: sentence-transformers/all-MiniLM-L6-v2
+  revision: null        # resolved and recorded at build time
+  normalize: true
+
+vector_db:
+  type: chroma
+  collection_name: hdfc_faq
+
+retrieval:
+  top_k: 5
+  min_similarity: 0.35
+  metadata_filter_fields: [doc_id, source_url, section_heading]
+  # Phrases that name a scheme; matched before scoring to filter by doc_id.
+  scheme_aliases:
+    hdfc-large-cap-fund-direct-growth: ["large cap", "largecap"]
+    hdfc-equity-fund-direct-growth: ["flexi cap", "flexicap", "equity fund"]
+    hdfc-elss-tax-saver-fund-direct-plan-growth: ["elss", "tax saver", "tax saver fund"]
+    hdfc-mid-cap-fund-direct-growth: ["mid cap", "midcap"]
+
+llm:
+  provider: groq
+  prompt_template_version: v1
+  # Open item: confirm which approved link to use for advice refusals (PRD section 16).
+  refusal_link: https://groww.in/mutual-funds/amc/hdfc-mutual-funds

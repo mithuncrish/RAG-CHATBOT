@@ -1,0 +1,16 @@
+pyyaml>=6.0
+python-dotenv>=1.0
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=5.0
+sentence-transformers>=3.0
+chromadb>=0.5
+groq>=0.9
+streamlit>=1.30
+pytest>=8.0
+
+# Optional alternative providers (uncomment only if used)
+# google-generativeai>=0.5
+# openai>=1.0
+# anthropic>=0.20
+# mistralai>=1.0
