@@ -10,8 +10,9 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from src.config import ensure_dirs, load_config, load_env
@@ -20,8 +21,13 @@ from src.local_index import load_index
 from src.safety import redact_pii
 
 load_env()
-cfg = load_config()  # config.py applies Vercel-safe defaults when VERCEL is set
-ensure_dirs(cfg)
+try:
+    cfg = load_config()  # config.py applies Vercel-safe defaults when VERCEL is set
+    ensure_dirs(cfg)
+    _config_error = None
+except Exception as exc:
+    cfg = {"sources": {"urls": []}, "paths": {"retrieval_traces": "/tmp/rag-traces/retrieval_traces", "answer_traces": "/tmp/rag-traces/answer_traces"}, "retrieval": {"backend": "local"}, "llm": {"refusal_link": ""}}
+    _config_error = str(exc)
 
 app = FastAPI(title="Groww MF Facts-only RAG API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(
@@ -60,16 +66,29 @@ def meta() -> Dict[str, Any]:
     else:
         err = None
     return {
-        "ok": index_ok,
+        "ok": index_ok and not _config_error,
         "index_chunks": count,
         "model": os.getenv("GROQ_MODEL", ""),
         "disclaimer": "Facts-only. No investment advice.",
-        "error": err,
+        "error": err or _config_error,
     }
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    # Frontend expects JSON with a detail field.
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(status_code=500, content={"detail": f"Internal server error: {exc}"})
 
 
 @app.post("/api/ask")
 def ask(req: AskRequest) -> Dict[str, Any]:
+    if _config_error:
+        raise HTTPException(status_code=500, detail=f"Configuration error: {_config_error}")
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question is required")

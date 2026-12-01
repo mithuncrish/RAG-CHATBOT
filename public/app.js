@@ -64,8 +64,10 @@ async function ask(question) {
   setStatus("Verifying against approved sources...");
   try {
     const res = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({question:q})});
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Request failed");
+    const raw = await res.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch { data = {detail: raw.slice(0, 300) || `HTTP ${res.status}`}; }
+    if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
     addAssistant(data);
     setStatus("Ready");
   } catch (err) {
