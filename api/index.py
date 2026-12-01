@@ -7,27 +7,51 @@ function. The UI is served from ``public/`` as static assets.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any, Dict
+
+# Ensure project root is importable on Vercel (`from src...` imports).
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from src.config import ensure_dirs, load_config, load_env
-from src.generator import answer_query
-from src.local_index import load_index
-from src.safety import redact_pii
+_init_error: str | None = None
+cfg: Dict[str, Any] = {
+    "sources": {"urls": []},
+    "paths": {
+        "retrieval_traces": "/tmp/rag-traces/retrieval_traces",
+        "answer_traces": "/tmp/rag-traces/answer_traces",
+    },
+    "retrieval": {"backend": "local"},
+    "llm": {"refusal_link": ""},
+}
 
-load_env()
 try:
+    from src.config import ensure_dirs, load_config, load_env
+    from src.generator import answer_query
+    from src.local_index import load_index
+    from src.safety import redact_pii
+
+    load_env()
     cfg = load_config()  # config.py applies Vercel-safe defaults when VERCEL is set
     ensure_dirs(cfg)
-    _config_error = None
 except Exception as exc:
-    cfg = {"sources": {"urls": []}, "paths": {"retrieval_traces": "/tmp/rag-traces/retrieval_traces", "answer_traces": "/tmp/rag-traces/answer_traces"}, "retrieval": {"backend": "local"}, "llm": {"refusal_link": ""}}
-    _config_error = str(exc)
+    _init_error = f"{type(exc).__name__}: {exc}"
+
+    def answer_query(cfg: Dict[str, Any], question: str) -> Dict[str, Any]:  # type: ignore[override]
+        raise RuntimeError(_init_error)
+
+    def load_index(cfg: Dict[str, Any]):
+        raise RuntimeError(_init_error)
+
+    def redact_pii(text: str) -> str:
+        return text
 
 app = FastAPI(title="Groww MF Facts-only RAG API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(
@@ -66,11 +90,11 @@ def meta() -> Dict[str, Any]:
     else:
         err = None
     return {
-        "ok": index_ok and not _config_error,
+        "ok": index_ok and not _init_error,
         "index_chunks": count,
         "model": os.getenv("GROQ_MODEL", ""),
         "disclaimer": "Facts-only. No investment advice.",
-        "error": err or _config_error,
+        "error": err or _init_error,
     }
 
 
@@ -113,8 +137,8 @@ def ask(req: AskRequest) -> Dict[str, Any]:
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question is required")
-    if _config_error:
-        return _error_result(question, f"Configuration error: {_config_error}")
+    if _init_error:
+        return _error_result(question, f"Service init error: {_init_error}")
     try:
         result = answer_query(cfg, question)
     except Exception as exc:
