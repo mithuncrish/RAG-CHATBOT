@@ -85,16 +85,39 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": f"Internal server error: {exc}"})
 
 
+def _error_result(question: str, detail: str) -> Dict[str, Any]:
+    safe_q = redact_pii(question)
+    citation = (cfg.get("llm", {}) or {}).get("refusal_link") or (cfg.get("sources", {}).get("urls") or [""])[0]
+    return {
+        "trace_id": "",
+        "query_id": "",
+        "status": "error",
+        "outcome": "error",
+        "classification": "error",
+        "refusal_reason": detail,
+        "answer": "I could not answer this question right now. Please check the service configuration and try again.",
+        "citation_url": citation,
+        "freshness_date": "",
+        "validation_passed": False,
+        "validation_errors": [detail],
+        "validation": {"passed": False, "errors": [detail]},
+        "generation_mode": "error",
+        "selected_chunk_ids": [],
+        "used_fallback": True,
+        "display_question": safe_q,
+    }
+
+
 @app.post("/api/ask")
 def ask(req: AskRequest) -> Dict[str, Any]:
-    if _config_error:
-        raise HTTPException(status_code=500, detail=f"Configuration error: {_config_error}")
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question is required")
+    if _config_error:
+        return _error_result(question, f"Configuration error: {_config_error}")
     try:
         result = answer_query(cfg, question)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unable to answer: {exc}") from exc
+        return _error_result(question, f"Unable to answer: {exc}")
     result["display_question"] = redact_pii(question)
     return result
