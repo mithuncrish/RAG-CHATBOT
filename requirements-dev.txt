@@ -1,0 +1,7 @@
+-r requirements.txt
+beautifulsoup4>=4.12
+lxml>=5.0
+sentence-transformers>=3.0
+chromadb>=0.5
+streamlit>=1.30
+pytest>=8.0

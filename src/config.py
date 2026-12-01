@@ -84,6 +84,13 @@ def load_config(path: str | Path = "config.yaml") -> Dict[str, Any]:
         else str(Path(value))
         for name, value in loaded.get("paths", {}).items()
     }
+    # Vercel/serverless: prefer lightweight local index and writable trace dir.
+    if os.getenv("VERCEL") or os.getenv("RAG_RUNTIME") == "vercel":
+        resolved.setdefault("retrieval", {})["backend"] = "local"
+        resolved.setdefault("embedding", {})["query_provider"] = os.getenv("QUERY_EMBED_PROVIDER", "groq")
+        trace_dir = os.getenv("RAG_TRACE_DIR", "/tmp/rag-traces")
+        resolved["paths"]["retrieval_traces"] = str((Path(trace_dir) / "retrieval_traces").resolve())
+        resolved["paths"]["answer_traces"] = str((Path(trace_dir) / "answer_traces").resolve())
     validate_config(resolved)
     return resolved
 
@@ -151,9 +158,15 @@ def get_llm_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def ensure_dirs(cfg: Dict[str, Any]) -> None:
-    """Create the artifact directories if they do not exist."""
+    """Create artifact directories when possible (read-only FS on Vercel)."""
     paths = cfg["paths"]
     for name in ("raw_pages", "documents", "chroma_db", "retrieval_traces", "answer_traces"):
-        Path(paths[name]).mkdir(parents=True, exist_ok=True)
+        try:
+            Path(paths[name]).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
     for name in ("chunks", "embeddings"):
-        Path(paths[name]).parent.mkdir(parents=True, exist_ok=True)
+        try:
+            Path(paths[name]).parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass

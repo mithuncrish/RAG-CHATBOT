@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Groww MF Facts Assistant</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="wordmark">Groww</span><span class="dot"></span><span class="title">MF Facts Assistant</span><span class="pill teal">✦ Strict Fact-Engine</span><span class="pill gray"><span class="beacon"></span>Grounding Active</span></div>
+    <div class="actions"><button id="resetBtn" class="btn quiet">Reset Session</button><button id="guideBtn" class="btn">Guidelines</button></div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="side-head"><span>Knowledge Sources</span><span id="sourceCount" class="verified">5 Verified</span></div>
+      <p class="muted">Real-time indexing strictly sourced from the five approved Groww pages.</p>
+      <div id="sources"></div>
+      <div class="guardrail"><b>✓ Zero Hallucination Filter</b><br/>Queries exceeding factual boundaries return a strict deflection without assumptions or speculation.</div>
+    </aside>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Groww MF Facts Assistant</h1>
+        <p>Ask factual questions about the configured HDFC mutual fund pages.</p>
+        <div class="disclaimer"><b>Facts-only. No investment advice.</b></div>
+        <p class="micro">Grounding: 5 Approved AMC Indexes · Responses are strictly factual and non-promotional.</p>
+      </section>
+
+      <section class="chat">
+        <div class="chat-head"><h2>Chat</h2><div id="status" class="status">Ready</div></div>
+        <div id="examples" class="examples"></div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <form id="chatForm" class="composer">
+          <input id="question" type="text" maxlength="1000" placeholder="Ask a factual question about expense ratios, exit loads, lock-ins..." autocomplete="off" />
+          <button id="sendBtn" class="btn primary" type="submit">Send</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="guidelines">
+    <h3>Guidelines</h3>
+    <p><b>Grounding rules</b></p>
+    <ul><li>Facts only from the five approved Groww pages.</li><li>Exactly one approved citation per answer.</li><li>No investment advice or return/performance claims.</li><li>PII is redacted before logging and retrieval.</li></ul>
+    <p><b>Display rules</b></p>
+    <ul><li>PII-blocked inputs appear only as <code>[REDACTED:&lt;TYPE&gt;]</code>.</li><li>Every factual answer ends with a source timestamp.</li><li>The citation card is the single clickable source link.</li></ul>
+    <button id="closeGuide" class="btn">Close</button>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

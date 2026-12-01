@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from src import retriever
+import src.vector_store as vector_store
 
 
 def make_cfg(tmp_path: Path):
@@ -91,8 +92,11 @@ class FakeClient:
 
 def install_fakes(monkeypatch, cfg, records, vector):
     client = FakeClient(records)
-    monkeypatch.setattr(retriever.vector_store, "get_client", lambda cfg: client)
-    monkeypatch.setattr(retriever.embedder, "embed_query", lambda query, cfg: vector)
+    monkeypatch.setattr(vector_store, "get_client", lambda cfg: client)
+
+    import src.query_embedder as query_embedder
+
+    monkeypatch.setattr(query_embedder, "embed_query", lambda query, cfg: vector)
 
 
 def test_scheme_filter_and_similarity_threshold_are_applied(monkeypatch, tmp_path):
@@ -134,7 +138,9 @@ def test_pii_and_advice_are_rejected_before_embedding(monkeypatch, tmp_path):
     def forbidden_embed(query, cfg):
         raise AssertionError("guardrail rejection must happen before embedding")
 
-    monkeypatch.setattr(retriever.embedder, "embed_query", forbidden_embed)
+    import src.query_embedder as query_embedder
+
+    monkeypatch.setattr(query_embedder, "embed_query", forbidden_embed)
 
     pii_trace = retriever.retrieve(cfg, "Contact me at test@example.com about expense ratio")
     assert pii_trace["status"] == "pii"

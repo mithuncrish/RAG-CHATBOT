@@ -229,12 +229,15 @@ def _call_llm(cfg: Dict[str, Any], prompt: str, llm_cfg: Dict[str, Any] | None =
     raise ValueError(f"Unsupported LLM provider in config.yaml: {provider}")
 
 
-def write_answer_trace(cfg: Dict[str, Any], trace: AnswerTrace) -> Path:
+def write_answer_trace(cfg: Dict[str, Any], trace: AnswerTrace) -> Path | None:
     ensure_dirs(cfg)
     path = Path(cfg["paths"]["answer_traces"]) / f"{trace['trace_id']}.json"
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(trace, handle, ensure_ascii=False, indent=2)
-    return path
+    try:
+        with path.open("w", encoding="utf-8") as handle:
+            json.dump(trace, handle, ensure_ascii=False, indent=2)
+        return path
+    except OSError:
+        return None
 
 
 def read_latest_answer_trace(cfg: Dict[str, Any]) -> AnswerTrace | None:
@@ -308,8 +311,8 @@ def answer_query(cfg: Dict[str, Any], query: str, trace_id: str | None = None) -
     ensure_dirs(cfg)
     retrieval_trace = retrieve(cfg, query, trace_id=trace_id or new_trace_id())
 
-    # Guardrail rejections never reach the LLM.
-    if retrieval_trace.get("status") in {"pii", "intent"}:
+    # Guardrail or infra rejections never reach the LLM.
+    if retrieval_trace.get("status") in {"pii", "intent", "error"}:
         rejection = retrieval_trace["rejection"]
         citation = safe_citation(cfg) if retrieval_trace.get("status") == "intent" else ""
         return _finalize(

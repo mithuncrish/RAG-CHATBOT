@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import embedder, safety, vector_store
+from . import safety
 from .config import ensure_dirs
 from .loader import doc_id_from_url
 from .schemas import RetrievalTrace
@@ -94,12 +94,17 @@ def build_metadata_filter(query: str, cfg: Dict[str, Any]) -> Dict[str, str]:
     return {"doc_id": doc_id} if doc_id else {}
 
 
-def _get_collection(cfg: Dict[str, Any]):
-    client = vector_store.get_client(cfg)
-    return client.get_collection(cfg["vector_db"]["collection_name"])
+def _search(cfg: Dict[str, Any], vector: List[float], top_k: int, where: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Search via lightweight local index when configured, else ChromaDB."""
+    use_local = str(cfg.get("retrieval", {}).get("backend", "chroma")).lower() == "local"
+    if use_local:
+        from .local_index import search
 
+        return search(cfg, vector, top_k, where)
 
-def _search(collection, vector: List[float], top_k: int, where: Dict[str, str]) -> Dict[str, Any]:
+    from . import vector_store
+
+    collection = vector_store.get_client(cfg).get_collection(cfg["vector_db"]["collection_name"])
     kwargs: Dict[str, Any] = {
         "query_embeddings": [vector],
         "n_results": top_k,
@@ -107,19 +112,14 @@ def _search(collection, vector: List[float], top_k: int, where: Dict[str, str]) 
     }
     if where:
         kwargs["where"] = where
-    return collection.query(**kwargs) or {}
-
-
-def _candidates_from_response(response: Dict[str, Any]) -> List[Dict[str, Any]]:
+    response = collection.query(**kwargs) or {}
     ids = (response.get("ids") or [[]])[0] or []
     distances = (response.get("distances") or [[]])[0] or []
     metadatas = (response.get("metadatas") or [[]])[0] or []
     documents = (response.get("documents") or [[]])[0] or []
-
     candidates: List[Dict[str, Any]] = []
     for index, chunk_id in enumerate(ids):
-        metadata = metadatas[index] if index < len(metadatas) else {}
-        metadata = metadata or {}
+        metadata = (metadatas[index] if index < len(metadatas) else {}) or {}
         distance = distances[index] if index < len(distances) else None
         score = round(1.0 - float(distance), 6) if distance is not None else 0.0
         candidates.append(
@@ -136,12 +136,15 @@ def _candidates_from_response(response: Dict[str, Any]) -> List[Dict[str, Any]]:
     return candidates
 
 
-def write_trace(cfg: Dict[str, Any], trace: RetrievalTrace) -> Path:
+def write_trace(cfg: Dict[str, Any], trace: RetrievalTrace) -> Path | None:
     ensure_dirs(cfg)
     path = Path(cfg["paths"]["retrieval_traces"]) / f"{trace['trace_id']}.json"
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(trace, handle, ensure_ascii=False, indent=2)
-    return path
+    try:
+        with path.open("w", encoding="utf-8") as handle:
+            json.dump(trace, handle, ensure_ascii=False, indent=2)
+        return path
+    except OSError:
+        return None
 
 
 def retrieve(cfg: Dict[str, Any], query: str, trace_id: str | None = None) -> RetrievalTrace:
@@ -168,18 +171,25 @@ def retrieve(cfg: Dict[str, Any], query: str, trace_id: str | None = None) -> Re
 
     filter_used = build_metadata_filter(query, cfg)
     trace["filter_used"] = filter_used
-    vector = embedder.embed_query(query, cfg)
 
     try:
-        collection = _get_collection(cfg)
+        from .query_embedder import embed_query
+
+        vector = embed_query(query, cfg)
     except Exception as exc:
-        trace["rejection"] = f"Vector index unavailable: {exc}"
+        trace["rejection"] = f"Embedding unavailable: {exc}"
+        trace["status"] = "error"
         write_trace(cfg, trace)
         return trace
 
-    top_k = int(cfg["retrieval"]["top_k"])
-    response = _search(collection, vector, top_k, filter_used)
-    candidates = _candidates_from_response(response)
+    try:
+        top_k = int(cfg["retrieval"]["top_k"])
+        candidates = _search(cfg, vector, top_k, filter_used)
+    except Exception as exc:
+        trace["rejection"] = f"Vector index unavailable: {exc}"
+        trace["status"] = "error"
+        write_trace(cfg, trace)
+        return trace
     threshold = float(cfg["retrieval"]["min_similarity"])
     selected = [
         candidate for candidate in candidates
