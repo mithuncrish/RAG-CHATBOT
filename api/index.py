@@ -56,7 +56,7 @@ try:
     from pydantic import BaseModel, Field
 
     _fastapi_ok = True
-except Exception as exc:
+except BaseException as exc:
     _fastapi_ok = False
     _init_error = _init_error or f"FastAPI import error: {type(exc).__name__}: {exc}"
     print(f"[api/index.py] fastapi import error: {exc}", file=sys.stderr)
